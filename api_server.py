@@ -7,8 +7,7 @@ from flask_cors import CORS
 from geospatial_intelligence import GeospatialIntelligenceSystem
 import os
 from dotenv import load_dotenv
-from datetime import datetime, timedelta
-import json
+from datetime import datetime
 
 load_dotenv()
 
