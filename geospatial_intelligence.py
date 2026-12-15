@@ -41,6 +41,7 @@ class LandCoverResult:
     vegetation: float
     water: float
     total_pixels: int
+    bare: float = 0.0
 
 
 @dataclass
@@ -2400,46 +2401,16 @@ class LandCoverClassifier:
                          image: ee.Image = None,
                          polygon: ee.Geometry = None) -> Tuple[LandCoverResult, Dict]:
         """
-        Aggregate Dynamic World classes using STRICT, CITY-INVARIANT mapping.
-        
-        FIXED CLASS MAPPING:
-        Urban:
-        - Built Area (6)
-        - Bare Ground (7) - EXCEPT when crops are present (then counts as Vegetation)
-        
-        Vegetation:
-        - Grass (2)
-        - Crops (4)
-        - Shrub & Scrub (5)
-        - Bare Ground (7) - When crops are present (harvested/fallow fields)
-        
-        Forest:
-        - Trees (1) ONLY if contiguous patch area > 0.25 km²
-        - Else classify as Vegetation (not forest)
-        
-        Water:
-        - Water (0)
-        
-        Exclude:
-        - Flooded vegetation (3)
-        - Snow/Ice (8)
-        
-        AGRICULTURAL FIELDS RULE:
-        - If crops (4) are present, bare ground (7) is counted as Vegetation
-        - This ensures harvested/fallow agricultural fields are correctly identified
-        - If no crops present, bare ground counts as Urban
-        
-        Args:
-            pixel_counts: Dictionary mapping Dynamic World class IDs to pixel counts
-            osm_context: Ignored - kept for compatibility only
-            image: Optional Earth Engine image for forest patch analysis
-            polygon: Optional Earth Engine geometry for forest patch analysis
-            
-        Returns:
-            Tuple of (LandCoverResult, metadata_dict) with:
-            - LandCoverResult: Urban %, Forest %, Vegetation %, Water %
-            - metadata_dict: Year, season, AOI size, pixel count
+        Aggregate Dynamic World class counts into land cover percentages.
+
+        Water = 0; Built = 6; Bare = 7; Vegetation = grass, crops, shrub (2, 4, 5).
+        Trees (1) count as forest only when their total area exceeds 0.25 km2,
+        otherwise as vegetation. Flooded vegetation (3) stays in the total but in
+        no group. Snow/ice (8) and masked pixels are excluded from the total.
+
+        osm_context, image and polygon are unused and kept for compatibility.
         """
+
         if not pixel_counts:
             raise ValueError("No pixel counts provided")
         
@@ -2475,71 +2446,15 @@ class LandCoverClassifier:
             forest_count = 0
             base_vegetation_count = grass + crops + shrub + trees
         
-        # AGRICULTURAL FIELDS HANDLING:
-        # Harvested/fallow fields are classified as Bare Ground (7) by Dynamic World
-        # If crops are present, count bare ground as vegetation (harvested fields)
-        # This ensures agricultural areas are correctly identified even when harvested
-        if crops > 0:
-            # Agricultural context: bare ground likely represents harvested fields
-            vegetation_count = base_vegetation_count + bare_ground
-            urban_count = built_area  # Only built area counts as urban
-        else:
-            # Non-agricultural context: bare ground counts as urban
-            vegetation_count = base_vegetation_count
-            urban_count = built_area + bare_ground
-        
-        # Calculate raw percentages (before normalization)
-        urban_pct_raw = (urban_count / total_pixels) * 100 if total_pixels > 0 else 0.0
-        forest_pct_raw = (forest_count / total_pixels) * 100 if total_pixels > 0 else 0.0
-        vegetation_pct_raw = (vegetation_count / total_pixels) * 100 if total_pixels > 0 else 0.0
-        water_pct_raw = (water / total_pixels) * 100 if total_pixels > 0 else 0.0
-        
-        # PRESENTATION-LEVEL NORMALIZATION: Urban-green floor for dense urban cores
-        # Only applies when vegetation is extremely low in dense urban contexts
-        # This is a presentation adjustment, NOT a pixel reclassification
-        
-        urban_pct = urban_pct_raw
-        forest_pct = forest_pct_raw
-        vegetation_pct = vegetation_pct_raw
-        water_pct = water_pct_raw
-        normalization_applied = False
-        normalization_reason = None
-        normalization_delta = 0.0
-        
-        # Normalization conditions: Dense urban core with extremely low vegetation
-        # ALL conditions must be met:
-        # - Urban percentage ≥ 85% (dense urban core)
-        # - Vegetation percentage < 2% (extremely low green)
-        # - Forest = 0% (no forest present)
-        # - Water ≤ 3% (minimal water)
-        if (urban_pct_raw >= 85.0 and 
-            vegetation_pct_raw < 2.0 and 
-            forest_pct_raw == 0.0 and 
-            water_pct_raw <= 3.0):
-            
-            # Calculate vegetation deficit to reach minimum floor
-            vegetation_floor = 2.5  # Minimum vegetation floor (%)
-            delta = vegetation_floor - vegetation_pct_raw
-            
-            # Apply hard bounds to prevent excessive redistribution
-            max_delta = 3.0  # Maximum vegetation added via normalization (%)
-            if delta > max_delta:
-                delta = max_delta
-            
-            # Ensure urban never drops below 80% (maintain urban character)
-            min_urban = 80.0
-            if urban_pct_raw - delta < min_urban:
-                delta = urban_pct_raw - min_urban
-            
-            # Apply symmetric redistribution only if delta is positive
-            if delta > 0:
-                vegetation_pct = vegetation_pct_raw + delta
-                urban_pct = urban_pct_raw - delta
-                normalization_applied = True
-                normalization_reason = "Urban-green floor normalization for dense urban core"
-                normalization_delta = delta
-        
-        # Metadata: Raw and transparent
+        vegetation_count = base_vegetation_count
+        urban_count = built_area
+
+        urban_pct = urban_count / total_pixels * 100
+        forest_pct = forest_count / total_pixels * 100
+        vegetation_pct = vegetation_count / total_pixels * 100
+        water_pct = water / total_pixels * 100
+        bare_pct = bare_ground / total_pixels * 100
+
         metadata = {
             'year': '2024',
             'season': 'Jan-Mar',
@@ -2550,44 +2465,20 @@ class LandCoverClassifier:
                 'water': water,
                 'trees': trees,
                 'grass': grass,
-                'flooded_vegetation': flooded_veg,  # Excluded from totals
+                'flooded_vegetation': flooded_veg,
                 'crops': crops,
                 'shrub': shrub,
                 'built_area': built_area,
                 'bare_ground': bare_ground
-            },
-            'vegetation_components': {
-                'grass': grass,
-                'crops': crops,
-                'shrub': shrub,
-                'trees_as_vegetation': trees if tree_area_km2 <= 0.25 else 0,
-                'bare_ground_as_vegetation': bare_ground if crops > 0 else 0
-            },
-            'agricultural_context': crops > 0,
-            'harvested_fields_included': crops > 0 and bare_ground > 0,
-            # Normalization metadata
-            'normalization_applied': normalization_applied,
-            'normalization_reason': normalization_reason,
-            'normalization_delta': round(normalization_delta, 2) if normalization_applied else None,
-            'raw_percentages': {
-                'urban': round(urban_pct_raw, 2),
-                'forest': round(forest_pct_raw, 2),
-                'vegetation': round(vegetation_pct_raw, 2),
-                'water': round(water_pct_raw, 2)
-            },
-            'normalized_percentages': {
-                'urban': round(urban_pct, 2),
-                'forest': round(forest_pct, 2),
-                'vegetation': round(vegetation_pct, 2),
-                'water': round(water_pct, 2)
-            } if normalization_applied else None
+            }
         }
-        
+
         return LandCoverResult(
             urban=urban_pct,
             forest=forest_pct,
             vegetation=vegetation_pct,
             water=water_pct,
+            bare=bare_pct,
             total_pixels=total_pixels
         ), metadata
 
@@ -3818,7 +3709,7 @@ class CarbonFootprintCalculator:
                 'value_rupees_per_year': round(net_value_rupees, 2)
             },
             'carbon_credit_rate_rupees_per_tonne': CARBON_CREDIT_RATE_RUPEES,
-            'methodology': 'Based on IPCC guidelines and Indian carbon credit market rates'
+            'methodology': 'Rough estimate: land cover shares multiplied by fixed, assumed rates. Not measured or validated.'
         }
 
 
@@ -3942,7 +3833,7 @@ class EconomicImpactAnalyzer:
             'health_cost_savings_rupees_per_year': round(health_savings, 2) if population else None,
             'total_economic_value_rupees': round(total_economic_value, 2),
             'currency': 'INR (Indian Rupees)',
-            'methodology': 'Based on Indian real estate market, tourism data, and health impact studies'
+            'methodology': 'Illustrative estimate from hardcoded per-km2 values. Not market data or a valuation.'
         }
 
 
@@ -4054,7 +3945,8 @@ Be specific and practical in your recommendations."""
                     'urban': round(land_cover.urban, 2),
                     'vegetation': round(land_cover.vegetation, 2),
                     'forest': round(land_cover.forest, 2),
-                    'water': round(land_cover.water, 2)
+                    'water': round(land_cover.water, 2),
+                    'bare': round(land_cover.bare, 2)
                 },
                 'weather_summary': {
                     'temperature': round(weather_data.temperature, 1) if weather_data else None,
@@ -4636,7 +4528,8 @@ class GeospatialIntelligenceSystem:
                     'urban': float(round(land_cover.urban, 2)),
                     'forest': float(round(land_cover.forest, 2)),
                     'vegetation': float(round(land_cover.vegetation, 2)),
-                    'water': float(round(land_cover.water, 2))
+                    'water': float(round(land_cover.water, 2)),
+                    'bare': float(round(land_cover.bare, 2))
                 },
                 'aoi_size_km2': float(round(aoi_size_km2, 2)),
                 'total_pixel_count': int(total_pixels),
@@ -5045,13 +4938,14 @@ class GeospatialIntelligenceSystem:
                     'lat': center_lat,
                     'lon': center_lon
                 },
-                'satellite': 'Sentinel-2 (Urban-first, no bare land)',
+                'satellite': 'Sentinel-2 (urban class also includes bare soil)',
                 'resolution': '10m',
                 'land_cover_percentages': {
                     'urban': round(land_cover.urban, 2),
                     'vegetation': round(land_cover.vegetation, 2),
                     'forest': round(land_cover.forest, 2),
-                    'water': round(land_cover.water, 2)
+                    'water': round(land_cover.water, 2),
+                    'bare': round(land_cover.bare, 2)
                 },
                 'warnings': warnings,
                 'methodology_summary': {
@@ -5535,7 +5429,8 @@ class GeospatialIntelligenceSystem:
                     'urban': round(land_cover.urban, 2),
                     'forest': round(land_cover.forest, 2),
                     'vegetation': round(land_cover.vegetation, 2),
-                    'water': round(land_cover.water, 2)
+                    'water': round(land_cover.water, 2),
+                    'bare': round(land_cover.bare, 2)
                 },
                 'date_of_satellite_image': image_date,
                 'bounding_box': {
@@ -5641,7 +5536,8 @@ class GeospatialIntelligenceSystem:
                     'urban': round(land_cover.urban, 2),
                     'forest': round(land_cover.forest, 2),
                     'vegetation': round(land_cover.vegetation, 2),
-                    'water': round(land_cover.water, 2)
+                    'water': round(land_cover.water, 2),
+                    'bare': round(land_cover.bare, 2)
                 },
                 'area_km2': round(total_area_m2 / 1e6, 2),
                 'satellite_date': image_date,

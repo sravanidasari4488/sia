@@ -414,6 +414,20 @@ function AnalysisPage() {
                     ></div>
                   </div>
                 </div>
+
+                <div className="land-cover-item">
+                  <div className="land-cover-header">
+                    <span className="land-cover-icon">🟫</span>
+                    <span className="land-cover-label">Bare ground</span>
+                  </div>
+                  <div className="land-cover-value">{result.landcover_percentages.bare.toFixed(2)}%</div>
+                  <div className="progress-bar">
+                    <div 
+                      className="progress-fill bare" 
+                      style={{ width: `${result.landcover_percentages.bare}%` }}
+                    ></div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1220,6 +1234,10 @@ function AnalysisPage() {
                       <div className="land-cover-item" style={{ background: 'white' }}>
                         <div className="land-cover-label">Water</div>
                         <div className="land-cover-value">{polygonResult.landcover_percentages.water}%</div>
+                      </div>
+                      <div className="land-cover-item" style={{ background: 'white' }}>
+                        <div className="land-cover-label">Bare ground</div>
+                        <div className="land-cover-value">{polygonResult.landcover_percentages.bare}%</div>
                       </div>
                     </div>
 
