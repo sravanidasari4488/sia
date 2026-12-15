@@ -5,6 +5,7 @@ Flask API server for Geospatial Intelligence System
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from geospatial_intelligence import GeospatialIntelligenceSystem
+from geointel.policy import build_policy_brief
 import os
 from dotenv import load_dotenv
 from datetime import datetime
@@ -605,6 +606,15 @@ def economic_impact():
         return jsonify({'error': str(e)}), 500
     except Exception as e:
         return jsonify({'error': f'Unexpected error: {str(e)}'}), 500
+
+
+@app.route('/policy-brief', methods=['POST'])
+def policy_brief():
+    """Build a Policy Action Brief from an analysis result already on screen"""
+    try:
+        return jsonify(build_policy_brief(request.get_json(silent=True))), 200
+    except (ValueError, AttributeError, TypeError) as e:
+        return jsonify({'error': str(e)}), 400
 
 
 @app.route('/health', methods=['GET'])

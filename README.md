@@ -9,11 +9,13 @@ A Flask API and React app that estimates land cover for a city, locality or hand
 - Year-by-year comparison of land cover
 - Weather and air quality (OpenWeather), earthquakes (USGS), storms (NOAA)
 - Optional Gemini summaries and Supabase caching
+- Policy Action Briefs: rule-based proposed actions with a lead agency and local body, downloadable as Markdown
 
 ## Limitations
 
 - The Sentinel-2 classifier counts bare soil as urban. Its thresholds have not been validated against ground truth.
 - Flood, heat, drought and urbanisation risk are hand-written rules, not trained or validated models.
+- Policy brief thresholds are proposed starting points; no agency has reviewed them.
 - Carbon and economic figures are illustrative estimates from fixed, assumed rates.
 
 ## Setup

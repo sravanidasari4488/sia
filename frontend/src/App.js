@@ -6,6 +6,7 @@ import axios from 'axios';
 import GoogleMaps from './components/UI/GoogleMaps';
 import InteractiveMap from './components/UI/InteractiveMap';
 import UseCases from './pages/UseCases';
+import PolicyBrief from './components/Analysis/PolicyBrief';
 import ThemeToggle from './components/UI/ThemeToggle';
 import AIInsights from './components/Analysis/AIInsights';
 import TimeSeriesChart from './components/Analysis/TimeSeriesChart';
@@ -430,6 +431,8 @@ function AnalysisPage() {
                 </div>
               </div>
             </div>
+
+            <PolicyBrief analysis={result} />
 
             {result.weather && (
               <div className="result-section">
@@ -1240,6 +1243,8 @@ function AnalysisPage() {
                         <div className="land-cover-value">{polygonResult.landcover_percentages.bare}%</div>
                       </div>
                     </div>
+
+                    <PolicyBrief analysis={polygonResult} />
 
                     {polygonResult.carbon_analysis && (
                       <div style={{ marginTop: '20px', padding: '15px', background: 'white', borderRadius: '12px', border: '1px solid #d1fae5' }}>
